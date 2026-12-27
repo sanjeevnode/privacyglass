@@ -22,7 +22,3 @@ private:
     int   shown_ = -1;      // last count drawn; avoids redundant icon churn
     HICON icon_  = nullptr; // owned; replaced on each change
 };
-
-// Parses the leading "(n)" from a WhatsApp document title.
-// Returns 0 when there is no badge to show. Exposed for --selfcheck.
-int ParseUnreadCount(const wchar_t* title);

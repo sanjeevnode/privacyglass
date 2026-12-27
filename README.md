@@ -1,6 +1,6 @@
 # PrivacyGlass
 
-A native Windows app that runs WhatsApp Web with names, messages, photos and
+A native Windows and Linux app that runs WhatsApp Web with names, messages, photos and
 previews **blurred by default** — so you can keep WhatsApp open on a shared or
 projected screen without your chats being readable.
 
@@ -9,6 +9,8 @@ never written to disk or logged. The blur is a visual layer applied to the page
 after it renders — WhatsApp's own network and encryption are untouched.
 
 ## Install
+
+### Windows
 
 1. Download `PrivacyGlass-<version>-Setup.exe` from
    [the latest release](https://github.com/sanjeevnode/privacyglass/releases/latest).
@@ -22,10 +24,27 @@ To uninstall: **Settings → Apps → Installed apps → PrivacyGlass → Uninst
 (or Control Panel → Programs and Features). This also deletes the stored
 WhatsApp session.
 
+### Linux
+
+Needs Ubuntu 24.04, Debian 13, or a newer release of either. On anything else,
+[build from source](#linux-1).
+
+1. Download `privacyglass_<version>_amd64.deb` from
+   [the latest release](https://github.com/sanjeevnode/privacyglass/releases/latest).
+2. Install it: `sudo apt install ./privacyglass_<version>_amd64.deb`
+3. Launch **PrivacyGlass** from your applications menu and scan the QR code once.
+
+To uninstall: `sudo apt remove privacyglass`. The WhatsApp session stays in
+`~/.local/share/privacyglass`; delete that folder to remove it.
+
+If the window stays blank (seen with some NVIDIA drivers), start it with
+`WEBKIT_DISABLE_DMABUF_RENDERER=1 privacyglass`.
+
 ## How to use
 
-Everything lives in the **window menu**: right-click the title bar, or press
-**Alt+Space**.
+On **Windows** everything lives in the **window menu**: right-click the title
+bar, or press **Alt+Space**. On **Linux** the same options are under the **☰**
+button in the title bar.
 
 ![The window menu open over a blurred chat list. Messages is unchecked while the other categories stay on.](docs/images/menu.png)
 
@@ -47,6 +66,11 @@ categories work independently.*
 works even when focus is inside the web view, so you can hide the screen without
 reaching for the menu.
 
+### Links
+
+Links in chats open in your default browser (or mail app), never inside
+PrivacyGlass. Only WhatsApp Web itself loads in the window.
+
 ### Changing the shortcut
 
 The shortcut works **only while the PrivacyGlass window is focused**. It is not
@@ -56,7 +80,7 @@ handle it normally when it has focus.
 
 To change it:
 
-1. Right-click the title bar (or press **Alt+Space**) and choose
+1. Open the menu (see [How to use](#how-to-use)) and choose
    **Change shortcut...**
 2. Click the box, then **press the keys you want** — for example hold
    <kbd>Shift</kbd> and <kbd>Alt</kbd>, then press <kbd>W</kbd>. The box fills
@@ -83,12 +107,14 @@ Your login persists like a normal browser, so you only scan the QR code once.
 ### If something stops blurring
 
 WhatsApp changes its page structure without notice, which can make a category
-stop working. Press **`Ctrl+Shift+D`** to write `diagnostics.txt` next to the
-app — it lists how many elements each rule currently matches. A rule reporting
+stop working. Press **`Shift+Alt+D`** to write `diagnostics.txt` next to the app
+(on Linux, in `~/.local/share/privacyglass`) — it lists how many elements each rule currently matches. A rule reporting
 `0` is the broken one. Fixes go in [web/selectors.js](web/selectors.js), which
 is the only file that needs editing when this happens.
 
 ## Build from source
+
+### Windows
 
 ```powershell
 .\build.ps1
@@ -105,6 +131,18 @@ Microsoft Edge WebView2 Evergreen Runtime (preinstalled on current Windows 11).
 
 `.\build.ps1 -SkipTests` skips the self-check.
 
+### Linux
+
+GTK 3 and WebKitGTK (`webkit2gtk-4.1`, 2.40 or newer). On Debian or Ubuntu:
+
+```bash
+sudo apt install g++ cmake ninja-build pkg-config libwebkit2gtk-4.1-dev
+cmake -S . -B build -G Ninja && cmake --build build
+```
+
+Output: `build/privacyglass`. `cd build && cpack` makes a `.deb` in `dist/`, and
+`sudo cmake --install build` installs without a package.
+
 ## Testing
 
 The engine has a headless self-check (26 assertions, no login or network needed):
@@ -113,12 +151,16 @@ The engine has a headless self-check (26 assertions, no login or network needed)
 .\build\Release\PrivacyGlass.exe --selfcheck   # exit 0 = pass
 ```
 
-Results are written to `build\Release\selfcheck.txt`. `build.ps1` and CI both
+```bash
+build/privacyglass --selfcheck
+```
+
+Windows writes the results to `build\Release\selfcheck.txt`; Linux prints them. `build.ps1` and CI both
 fail the build if it regresses.
 
 Note what this does *not* cover: it runs against a mock DOM, so it verifies the
 engine's logic, never that the selectors still match live WhatsApp. Use
-`Ctrl+Shift+D` for that.
+`Shift+Alt+D` for that.
 
 ## Status
 
@@ -130,13 +172,16 @@ Not done yet: settings do not persist across restarts (privacy always starts
 ON with all categories enabled), and there is no tray icon, autostart, or
 theme matching.
 
-The WhatsApp session lives in `%LOCALAPPDATA%\PrivacyGlass\WebView2` and
-persists like a normal browser profile. Delete that folder to log out.
+On Linux, desktop notifications are switched off, because they would show names
+and message text unblurred.
+
+The WhatsApp session lives in `%LOCALAPPDATA%\PrivacyGlass\WebView2`
+(`~/.local/share/privacyglass` on Linux) and persists like a normal browser profile. Delete that folder to log out.
 
 ## Releases
 
-Pushing to `master` builds an installer via GitHub Actions and publishes it as
-`v0.1.<run-number>`. The installer is per-user (no UAC), registers in
+Pushing to `master` builds the Windows installer and the Linux `.deb` via GitHub
+Actions and publishes both as `v0.1.<run-number>`. The Windows installer is per-user (no UAC), registers in
 **Settings → Apps** for uninstall, and removes the WhatsApp session folder when
 uninstalled so no chat data is left behind.
 
@@ -155,7 +200,7 @@ this tool works with.
 
 PrivacyGlass does not modify, intercept, or interfere with WhatsApp's service.
 It loads `web.whatsapp.com` in a standard browser engine (Microsoft Edge
-WebView2) and applies a CSS blur to content already rendered on your own screen,
+WebView2, or WebKitGTK on Linux) and applies a CSS blur to content already rendered on your own screen,
 showing your own account's data on your own machine. No traffic is intercepted
 or decrypted, no protocol is reimplemented, nothing is scraped or sent anywhere,
 and no message content is ever written to disk or logged.

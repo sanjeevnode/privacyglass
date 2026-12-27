@@ -3,13 +3,14 @@ name: Build installer
 on:
   push:
     branches: [master]
+  pull_request:          # build and test only; see the release job
   workflow_dispatch:
 
 permissions:
-  contents: write        # needed to publish the release
+  contents: read
 
 jobs:
-  build:
+  windows:
     # Pinned, not windows-latest: the image rolls forward (it is Windows 2025 /
     # VS 2026 now), which silently changes the toolchain under the build.
     runs-on: windows-2022
@@ -61,10 +62,57 @@ jobs:
           name: PrivacyGlass-${{ steps.ver.outputs.version }}-Setup
           path: dist/*.exe
 
+  linux:
+    # Pinned for the same reason. Also sets the oldest supported distribution:
+    # the .deb depends on the library versions found here.
+    runs-on: ubuntu-24.04
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y ninja-build libwebkit2gtk-4.1-dev xvfb dbus
+
+      - name: Build
+        run: |
+          cmake -S . -B build -G Ninja -DAPP_VERSION=0.1.${{ github.run_number }}
+          cmake --build build
+
+      # Same gate as on Windows; needs a display to exist, but shows no window.
+      - name: Privacy engine self-check
+        run: xvfb-run -a dbus-run-session build/privacyglass --selfcheck
+
+      - name: Build package
+        run: cd build && cpack
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: PrivacyGlass-0.1.${{ github.run_number }}-deb
+          path: dist/*.deb
+
+  # One release carrying both platforms, and only if both built and passed.
+  release:
+    needs: [windows, linux]
+    if: github.event_name != 'pull_request'
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          path: dist
+          merge-multiple: true
+
       - name: Publish release
         uses: softprops/action-gh-release@v2
         with:
-          tag_name: v${{ steps.ver.outputs.version }}
-          name: PrivacyGlass ${{ steps.ver.outputs.version }}
-          files: dist/*.exe
+          tag_name: v0.1.${{ github.run_number }}
+          name: PrivacyGlass 0.1.${{ github.run_number }}
+          target_commitish: ${{ github.sha }}
+          files: |
+            dist/*.exe
+            dist/*.deb
           generate_release_notes: true

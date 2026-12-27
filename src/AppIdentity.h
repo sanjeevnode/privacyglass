@@ -28,3 +28,7 @@ inline constexpr wchar_t kRepoUrlW[] = L"https://github.com/" kRepoSlugW;
 
 // GitHub's API rejects requests without a User-Agent.
 inline constexpr wchar_t kUserAgent[] = L"PrivacyGlass-Updater";
+
+// Linux: D-Bus name for single-instance activation, and the basename of the
+// .desktop file and icon -- desktops match a window to its launcher by this.
+inline constexpr char kAppId[] = "io.github.sanjeevnode.PrivacyGlass";

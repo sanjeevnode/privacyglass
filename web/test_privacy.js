@@ -1,4 +1,4 @@
-// Self-check for the privacy engine. Runs headless in the WebView2 page context
+// Self-check for the privacy engine. Runs headless in the web view's page context
 // against a mock WhatsApp DOM -- no login, no network, window hidden.
 //
 // Assertions check CLASS STATE, not getComputedStyle(): a hidden window does not
@@ -7,9 +7,10 @@
 // and is verified once, below, by parsing the stylesheet.
 
 (() => {
+  const bridge = window.__wapBridge || window.chrome.webview;
   const fail = (stage, err) => {
     try {
-      window.chrome.webview.postMessage(JSON.stringify({
+      bridge.postMessage(JSON.stringify({
         type: 'selfcheck', passed: 0, total: 1,
         lines: `[FAIL] ${stage}: ${err && err.message ? err.message : err}`,
       }));
@@ -105,9 +106,9 @@
 
       // --- the NATIVE path: state pushed over the bridge must apply ---------
       // __wapApplyState is called directly by the tests above, which bypasses
-      // the bridge. The checkboxes go native -> PostWebMessageAsString -> here,
+      // the bridge. The checkboxes go native -> bridge message -> here,
       // so exercise that listener explicitly.
-      chrome.webview.dispatchEvent(new MessageEvent('message', {
+      bridge.dispatchEvent(new MessageEvent('message', {
         data: JSON.stringify({ type: 'state', on: true, names: true,
           messages: false, pictures: true, previews: true, hoverReveal: false }),
       }));
@@ -143,7 +144,7 @@
                        r.style.filter.includes('blur')));
 
           const failed = results.filter(r => !r.ok);
-          window.chrome.webview.postMessage(JSON.stringify({
+          bridge.postMessage(JSON.stringify({
             type: 'selfcheck',
             passed: results.length - failed.length,
             total: results.length,

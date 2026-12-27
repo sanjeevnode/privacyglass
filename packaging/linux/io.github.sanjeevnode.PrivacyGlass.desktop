@@ -1,0 +1,10 @@
+[Desktop Entry]
+Type=Application
+Name=PrivacyGlass
+Comment=WhatsApp Web with chats blurred by default
+Exec=privacyglass
+Icon=io.github.sanjeevnode.PrivacyGlass
+Terminal=false
+Categories=Network;InstantMessaging;
+StartupNotify=true
+StartupWMClass=io.github.sanjeevnode.PrivacyGlass
