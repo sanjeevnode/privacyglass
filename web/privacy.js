@@ -1,4 +1,4 @@
-// Privacy engine. Injected via AddScriptToExecuteOnDocumentCreated, so this runs
+// Privacy engine. Injected at document creation, so this runs
 // BEFORE any WhatsApp code on every navigation -- including the SPA's internal
 // route changes, which never re-run page load.
 //
@@ -249,12 +249,17 @@
   }
 
   // --- native bridge --------------------------------------------------------
+  // WebView2 provides chrome.webview. The Linux build defines __wapBridge with the
+  // same interface instead of faking window.chrome, which WhatsApp could read as
+  // "this is Chrome".
+  const bridge = window.__wapBridge || (window.chrome && chrome.webview);
+
   function send(msg) {
-    if (window.chrome && chrome.webview) chrome.webview.postMessage(JSON.stringify(msg));
+    if (bridge) bridge.postMessage(JSON.stringify(msg));
   }
 
-  if (window.chrome && chrome.webview) {
-    chrome.webview.addEventListener('message', (ev) => {
+  if (bridge) {
+    bridge.addEventListener('message', (ev) => {
       let msg;
       try {
         msg = typeof ev.data === 'string' ? JSON.parse(ev.data) : ev.data;

@@ -1,25 +1,30 @@
 #include "settings/Settings.h"
 
+#ifdef _WIN32
 #include <windows.h>
 #include <shlobj.h>
+#else
+#include <glib.h>
+#endif
 
+#include <filesystem>
+#include <fstream>
 #include <string>
-#include <vector>
 
 namespace {
 
-std::wstring SettingsDir() {
+// Empty when the location cannot be determined.
+std::filesystem::path SettingsDir() {
+#ifdef _WIN32
     PWSTR roaming = nullptr;
     if (FAILED(SHGetKnownFolderPath(FOLDERID_RoamingAppData, 0, nullptr, &roaming)))
-        return L"";
-    std::wstring dir(roaming);
+        return {};
+    std::filesystem::path dir(roaming);
     CoTaskMemFree(roaming);
-    return dir + L"\\PrivacyGlass";
-}
-
-std::wstring SettingsPath() {
-    const std::wstring dir = SettingsDir();
-    return dir.empty() ? L"" : dir + L"\\settings.json";
+    return dir / L"PrivacyGlass";
+#else
+    return std::filesystem::path(g_get_user_config_dir()) / "privacyglass";
+#endif
 }
 
 // Finds "key": true|false. Absent key leaves the default untouched, so adding a
@@ -61,41 +66,34 @@ void ReadUInt(const std::string& json, const char* key, unsigned& out) {
 PrivacyManager::State Settings::Load() {
     PrivacyManager::State s;   // defaults: everything on, hover reveal on
 
-    const std::wstring path = SettingsPath();
-    if (path.empty()) return s;
+    const std::filesystem::path dir = SettingsDir();
+    if (dir.empty()) return s;
 
-    HANDLE f = CreateFileW(path.c_str(), GENERIC_READ, FILE_SHARE_READ, nullptr,
-                           OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL, nullptr);
-    if (f == INVALID_HANDLE_VALUE) return s;   // first run
+    std::ifstream f(dir / "settings.json", std::ios::binary);
+    if (!f) return s;   // first run
 
-    LARGE_INTEGER size{};
     // Cap the read: this file should be a few hundred bytes, and a corrupt or
     // hostile one must not make us allocate wildly.
-    if (GetFileSizeEx(f, &size) && size.QuadPart > 0 && size.QuadPart < 64 * 1024) {
-        std::string buf(static_cast<size_t>(size.QuadPart), '\0');
-        DWORD read = 0;
-        if (ReadFile(f, buf.data(), static_cast<DWORD>(buf.size()), &read, nullptr)) {
-            buf.resize(read);
-            ReadBool(buf, "privacyOn",   s.on);
-            ReadBool(buf, "names",       s.names);
-            ReadBool(buf, "messages",    s.messages);
-            ReadBool(buf, "pictures",    s.pictures);
-            ReadBool(buf, "previews",    s.previews);
-            ReadBool(buf, "hoverReveal", s.hoverReveal);
-            ReadUInt(buf, "hotkeyMods",  s.hotkeyMods);
-            ReadUInt(buf, "hotkeyVk",    s.hotkeyVk);
-        }
-    }
-    CloseHandle(f);
+    std::string buf(64 * 1024, '\0');
+    f.read(buf.data(), static_cast<std::streamsize>(buf.size()));
+    buf.resize(static_cast<size_t>(f.gcount()));
+
+    ReadBool(buf, "privacyOn",   s.on);
+    ReadBool(buf, "names",       s.names);
+    ReadBool(buf, "messages",    s.messages);
+    ReadBool(buf, "pictures",    s.pictures);
+    ReadBool(buf, "previews",    s.previews);
+    ReadBool(buf, "hoverReveal", s.hoverReveal);
+    ReadUInt(buf, "hotkeyMods",  s.hotkeyMods);
+    ReadUInt(buf, "hotkeyVk",    s.hotkeyVk);
     return s;
 }
 
 void Settings::Save(const PrivacyManager::State& s) {
-    const std::wstring dir = SettingsDir();
+    const std::filesystem::path dir = SettingsDir();
     if (dir.empty()) return;
-    CreateDirectoryW(dir.c_str(), nullptr);   // fine if it already exists
-
-    const std::wstring path = dir + L"\\settings.json";
+    std::error_code ignored;   // fine if it already exists
+    std::filesystem::create_directories(dir, ignored);
 
     auto b = [](bool v) { return v ? "true" : "false"; };
     std::string json;
@@ -110,10 +108,6 @@ void Settings::Save(const PrivacyManager::State& s) {
     json += "  \"hotkeyVk\":    "; json += std::to_string(s.hotkeyVk);   json += "\n";
     json += "}\n";
 
-    HANDLE f = CreateFileW(path.c_str(), GENERIC_WRITE, 0, nullptr,
-                           CREATE_ALWAYS, FILE_ATTRIBUTE_NORMAL, nullptr);
-    if (f == INVALID_HANDLE_VALUE) return;    // best-effort only
-    DWORD written = 0;
-    WriteFile(f, json.data(), static_cast<DWORD>(json.size()), &written, nullptr);
-    CloseHandle(f);
+    // Best-effort only: a failed open or write is deliberately ignored.
+    std::ofstream(dir / "settings.json", std::ios::binary | std::ios::trunc) << json;
 }

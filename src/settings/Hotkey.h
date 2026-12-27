@@ -1,5 +1,6 @@
 #pragma once
-#include <windows.h>
+#include "platform/KeyCodes.h"
+
 #include <string>
 
 // Shortcut handling: defaults, display text, and parsing user input.

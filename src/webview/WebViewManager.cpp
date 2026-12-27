@@ -1,9 +1,12 @@
 #include "webview/WebViewManager.h"
 #include "privacy/PrivacyManager.h"
-#include "WebAssets.h"          // generated: kWebAsset_selectorsJs, _privacyCss, _privacyJs
+#include "links/LinkPolicy.h"
+#include "webview/Bootstrap.h"
+#include "WebAssets.h"          // generated: kWebAsset_test_privacyJs
 
 #include <WebView2EnvironmentOptions.h>
 
+#include <shellapi.h>
 #include <shlobj.h>
 #include <string>
 
@@ -32,23 +35,20 @@ std::wstring Widen(const char* utf8) {
     return out;
 }
 
-// Embeds a UTF-8 asset as a JS string literal assigned to `varName`.
-std::wstring AsJsStringAssignment(const wchar_t* varName, const char* utf8) {
-    std::wstring src = Widen(utf8);
-    std::wstring escaped;
-    escaped.reserve(src.size() + 64);
-    for (wchar_t c : src) {
-        switch (c) {
-        case L'\\': escaped += L"\\\\"; break;
-        case L'"':  escaped += L"\\\""; break;
-        case L'\n': escaped += L"\\n";  break;
-        case L'\r': break;
-        // </script> inside a string would terminate an inline script block.
-        case L'<':  escaped += L"\\x3c"; break;
-        default:    escaped += c;        break;
-        }
-    }
-    return std::wstring(L"window.") + varName + L" = \"" + escaped + L"\";\n";
+std::string Narrow(const wchar_t* wide) {
+    const int len = WideCharToMultiByte(CP_UTF8, 0, wide, -1, nullptr, 0, nullptr, nullptr);
+    if (len <= 0) return "";
+    std::string out(static_cast<size_t>(len - 1), '\0');
+    WideCharToMultiByte(CP_UTF8, 0, wide, -1, out.data(), len, nullptr, nullptr);
+    return out;
+}
+
+// Opens `uri` in the default browser if it does not belong in this window.
+// Returns true if it did, meaning the WebView must not load it as well.
+bool OpenedInBrowser(HWND host, const wchar_t* uri) {
+    if (ClassifyLink(Narrow(uri)) != LinkTarget::Browser) return false;
+    ShellExecuteW(host, L"open", uri, nullptr, nullptr, SW_SHOWNORMAL);
+    return true;
 }
 
 } // namespace
@@ -127,6 +127,34 @@ HRESULT WebViewManager::OnControllerReady(HRESULT result, ICoreWebView2Controlle
                 return S_OK;
             }).Get(), &navToken);
 
+    // Links in chats ask for a new window (target="_blank"), which WebView2 would
+    // otherwise satisfy with a bare popup of its own.
+    EventRegistrationToken newWindowToken{};
+    webview_->add_NewWindowRequested(
+        Callback<ICoreWebView2NewWindowRequestedEventHandler>(
+            [this](ICoreWebView2*, ICoreWebView2NewWindowRequestedEventArgs* args) -> HRESULT {
+                LPWSTR uri = nullptr;
+                if (SUCCEEDED(args->get_Uri(&uri)) && uri) {
+                    if (OpenedInBrowser(host_, uri)) args->put_Handled(TRUE);
+                    CoTaskMemFree(uri);
+                }
+                return S_OK;
+            }).Get(), &newWindowToken);
+
+    // Links that would replace WhatsApp in this window. Fires for the top-level
+    // document only, so embedded players and the like are unaffected.
+    EventRegistrationToken navStartToken{};
+    webview_->add_NavigationStarting(
+        Callback<ICoreWebView2NavigationStartingEventHandler>(
+            [this](ICoreWebView2*, ICoreWebView2NavigationStartingEventArgs* args) -> HRESULT {
+                LPWSTR uri = nullptr;
+                if (SUCCEEDED(args->get_Uri(&uri)) && uri) {
+                    if (OpenedInBrowser(host_, uri)) args->put_Cancel(TRUE);
+                    CoTaskMemFree(uri);
+                }
+                return S_OK;
+            }).Get(), &navStartToken);
+
     // WhatsApp keeps the unread count in the document title.
     EventRegistrationToken titleToken{};
     webview_->add_DocumentTitleChanged(
@@ -162,17 +190,8 @@ HRESULT WebViewManager::OnControllerReady(HRESULT result, ICoreWebView2Controlle
 void WebViewManager::InjectPrivacyAssets() {
     // AddScriptToExecuteOnDocumentCreated runs before any page script on EVERY
     // document -- this is what makes the boot blur beat WhatsApp's first paint.
-    std::wstring bootstrap;
-    bootstrap += AsJsStringAssignment(L"__wapPrivacyCss", kWebAsset_privacyCss);
-    bootstrap += Widen(kWebAsset_selectorsJs);
-    bootstrap += L"\n";
-    // Record a bootstrap throw so the self-check can report it; without this the
-    // engine just silently fails to define its globals.
-    bootstrap += L"try{\n";
-    bootstrap += Widen(kWebAsset_privacyJs);
-    bootstrap += L"\n}catch(e){window.__wapBootError=(e&&e.stack)||String(e);}\n";
-
-    webview_->AddScriptToExecuteOnDocumentCreated(bootstrap.c_str(), nullptr);
+    webview_->AddScriptToExecuteOnDocumentCreated(
+        Widen(PrivacyBootstrapScript().c_str()).c_str(), nullptr);
 }
 
 void WebViewManager::HandleWebMessage(const std::wstring& json) {

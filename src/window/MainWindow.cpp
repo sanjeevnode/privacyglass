@@ -2,6 +2,7 @@
 #include "webview/WebViewManager.h"
 #include "settings/Settings.h"
 #include "update/Updater.h"
+#include "window/UnreadCount.h"
 #include "AppIdentity.h"
 
 #include <windowsx.h>    // GET_X_LPARAM / GET_Y_LPARAM

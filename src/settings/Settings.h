@@ -1,7 +1,8 @@
 #pragma once
 #include "privacy/PrivacyManager.h"
 
-// Persists PrivacyManager state to %APPDATA%\PrivacyGlass\settings.json.
+// Persists PrivacyManager state to %APPDATA%\PrivacyGlass\settings.json
+// (Windows) or ~/.config/privacyglass/settings.json (Linux).
 //
 // Deliberately hand-rolled rather than pulling in a JSON library: the file holds
 // six booleans, and the parser only has to survive a file the app itself wrote
